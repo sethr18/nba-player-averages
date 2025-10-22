@@ -5,9 +5,10 @@ from nba_api.stats.static import players
 from nba_api.stats.endpoints import playergamelog
 
 # ============================================
-# 🏀 Streamlit NBA Player Averages App
+# 🏀 Streamlit NBA Player Averages Viewer
 # ============================================
 
+st.set_page_config(page_title="NBA Player Averages", page_icon="🏀", layout="wide")
 st.title("🏀 NBA Player Averages Viewer")
 
 # ---------------------------
@@ -61,9 +62,15 @@ def get_player_gamelog(player_name: str, season: str):
 # ---------------------------
 # User inputs
 # ---------------------------
-player_name = st.text_input("Enter player name:", "Luka Doncic")
-num_games = st.number_input("Number of recent games to average:", 1, 20, 5)
+col1, col2 = st.columns([2, 1])
+with col1:
+    player_name = st.text_input("Enter player name:", "Luka Doncic")
+with col2:
+    num_games = st.number_input("Number of recent games to average:", 1, 20, 5)
 
+# ---------------------------
+# Fetch and display results
+# ---------------------------
 if st.button("Get Averages"):
     season = current_season_string()
     df, season_used = get_player_gamelog(player_name, season)
@@ -76,17 +83,44 @@ if st.button("Get Averages"):
 
         # Calculate averages
         stats_cols = ['MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', 'TOV', 'FG_PCT', 'FG3_PCT', 'FT_PCT']
-        available_stats = [c for c in stats_cols if c in recent.columns]
-        averages = recent[available_stats].mean().round(2)
+        available_stats = [c for c in stats_cols if c in df.columns]
 
-        # Show table
-        st.subheader(f"Last {num_games} Games")
-        st.dataframe(recent[['GAME_DATE', 'MATCHUP'] + available_stats])
+        rolling_avg = df.head(num_games)[available_stats].mean()
+        season_avg  = df[available_stats].mean()
 
-        # Show averages
-        st.subheader("Averages")
-        for stat, value in averages.items():
-            st.write(f"**{stat}:** {value}")
+        # Build comparison table
+        avg_comparison = pd.concat([rolling_avg, season_avg], axis=1)
+        avg_comparison.columns = [f'Last {num_games} Games', 'Season Average']
+        avg_comparison['Differential'] = (avg_comparison.iloc[:, 0] - avg_comparison.iloc[:, 1]).round(2)
 
-        # Optional: plot points over recent games
-        st.line_chart(recent.set_index('GAME_DATE')['PTS'])
+        # --- Highlight ONLY the Differential column ---
+        def color_diff(v):
+            if pd.isna(v):
+                return ''
+            if v > 0:
+                return 'background-color:#2ecc71; color:black;'     # green for positive
+            if v < 0:
+                return 'background-color:#e74c3c; color:white;'     # red for negative
+            return 'background-color:#3a3a3a22; color:black;'       # neutral gray
+
+        styled = (
+            avg_comparison.style
+                .map(color_diff, subset=['Differential'])
+                .format({
+                    f'Last {num_games} Games': '{:.2f}',
+                    'Season Average': '{:.2f}',
+                    'Differential': lambda x: f'+{x:.2f}' if x > 0 else f'{x:.2f}'
+                })
+        )
+
+        st.subheader("📊 Averages Comparison")
+        st.dataframe(styled, height=380)
+
+        st.subheader(f"📅 Last {num_games} Games")
+        st.dataframe(df.head(num_games)[['GAME_DATE', 'MATCHUP'] + available_stats])
+
+        st.subheader("📈 Points Trend")
+        st.line_chart(df.head(num_games).set_index('GAME_DATE')['PTS'])
+        st.caption("✅ Green = above season average · 🔴 Red = below season average")
+
+
